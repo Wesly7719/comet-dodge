@@ -5,6 +5,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import android.view.WindowInsets;
+import android.window.OnBackInvokedDispatcher;
 import android.view.WindowInsetsController;
 
 public class MainActivity extends Activity {
@@ -16,7 +17,23 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         gameView = new GameView(this);
         setContentView(gameView);
+        gameView.setOnQuit(this::finish);
         goImmersive();
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+    }
+
+    private void handleBack() {
+        if (!gameView.onBack()) finish();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onBackPressed() {
+        // Android 12 and older; newer versions use the callback above.
+        handleBack();
     }
 
     @Override

@@ -7,6 +7,7 @@ import android.graphics.Color;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -27,7 +28,7 @@ import java.util.Random;
  */
 public class GameView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
 
-    private enum State { READY, PLAYING, PAUSED, OVER }
+    private enum State { MENU, PLAYING, PAUSED, OVER }
 
     // ---- game objects ----
     private static final class Rock {
@@ -49,6 +50,31 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         int alpha;
     }
 
+    private static final class Button {
+        final int id;
+        final String label;
+        final RectF rect = new RectF();
+
+        Button(int id, String label) {
+            this.id = id;
+            this.label = label;
+        }
+    }
+
+    private static final int BTN_NEW = 1, BTN_CONTINUE = 2, BTN_COLOR = 3, BTN_QUIT = 4,
+            BTN_RESUME = 5, BTN_MENU = 6, BTN_AGAIN = 7;
+
+    // comet palettes: head, tail-near, tail-far, glow
+    private static final String[] COLOR_NAMES = {"Gold", "Ice", "Plasma", "Lime", "Ruby"};
+    private static final int[][] COLORS = {
+            {0xFFFFE9A8, 0xFFFFDC3C, 0xFFFF8C3C, 0xFFFFC86E},
+            {0xFFD8F4FF, 0xFF7FE0FF, 0xFF3A7BFF, 0xFF8FD8FF},
+            {0xFFFFD6F6, 0xFFFF7AE0, 0xFF9B4DFF, 0xFFFF9AF0},
+            {0xFFEFFFC8, 0xFFB6FF5A, 0xFF2FCB6B, 0xFFC8FF8C},
+            {0xFFFFD0D0, 0xFFFF6B6B, 0xFFC8143C, 0xFFFF8C8C},
+    };
+    private static final String KEY_COLOR = "color";
+
     private static final int TRAIL_LEN = 18;
     private static final String PREFS = "comet_dodge";
     private static final String KEY_BEST = "best";
@@ -65,7 +91,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private float u; // 1% of screen width
     private float safeTop;
 
-    private State state = State.READY;
+    private State state = State.MENU;
+    private boolean gameInProgress;
+    private int colorIdx;
+    private Runnable onQuit;
+    private final ArrayList<Button> buttons = new ArrayList<>();
+    private final RectF pauseRect = new RectF();
+    private final Paint btnFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint btnEdge = new Paint(Paint.ANTI_ALIAS_FLAG);
     private float time, bonus, spawnTimer, starTimer, overTimer, readyPulse;
     private int score, best;
     private boolean newBest;
@@ -95,6 +128,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         setFocusable(true);
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         best = prefs.getInt(KEY_BEST, 0);
+        colorIdx = Math.max(0, Math.min(COLORS.length - 1, prefs.getInt(KEY_COLOR, 0)));
+        btnFill.setColor(Color.argb(150, 30, 36, 80));
+        btnEdge.setStyle(Paint.Style.STROKE);
+        btnEdge.setColor(Color.argb(200, 159, 180, 255));
 
         rockPaint.setColor(Color.rgb(122, 104, 140));
         rockEdge.setColor(Color.rgb(176, 158, 196));
@@ -131,12 +168,13 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             boolean first = w == 0;
             w = width;
             h = height;
-            u = width / 100f;
+            u = Math.min(width, height * 0.6f) / 100f; // works in portrait and landscape
             rockEdge.setStrokeWidth(0.5f * u);
+            btnEdge.setStrokeWidth(0.5f * u);
             bgPaint.setShader(new LinearGradient(0, 0, 0, h,
                     Color.rgb(11, 16, 38), Color.rgb(36, 20, 64), Shader.TileMode.CLAMP));
             buildBackground();
-            if (first || state == State.READY) placePlayerAtStart();
+            if (first || !gameInProgress) placePlayerAtStart();
         }
     }
 
@@ -247,7 +285,30 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         score = 0;
         newBest = false;
         placePlayerAtStart();
+        gameInProgress = true;
         state = State.PLAYING;
+    }
+
+    /** Called from the activity when the user quits. */
+    public void setOnQuit(Runnable r) {
+        onQuit = r;
+    }
+
+    /** Back button: returns false when the app should close. */
+    public boolean onBack() {
+        synchronized (lock) {
+            switch (state) {
+                case PLAYING:
+                    state = State.PAUSED;
+                    return true;
+                case PAUSED:
+                case OVER:
+                    state = State.MENU;
+                    return true;
+                default:
+                    return false;
+            }
+        }
     }
 
     private float playerRadius() {
@@ -363,6 +424,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void crash() {
         state = State.OVER;
+        gameInProgress = false;
         overTimer = 0;
         burst(px, py, 40, Color.rgb(255, 150, 70), 55 * u);
         burst(px, py, 20, Color.WHITE, 35 * u);
@@ -419,7 +481,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         for (Star s : stars) drawStar(c, s);
         for (Rock r : rocks) drawRock(c, r);
-        if (state != State.OVER) drawComet(c);
+        if (state == State.PLAYING || state == State.PAUSED) drawComet(c);
+        else if (state == State.MENU) drawCometPreview(c, w / 2f + 12 * u, h * 0.34f - 22 * u);
 
         for (Particle p : particles) {
             fill.setColor(p.color);
@@ -431,25 +494,52 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         drawHud(c);
     }
 
+    private static int lerpColor(int a, int b, float t) {
+        int r = (int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t);
+        int g = (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t);
+        int bl = (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t);
+        return Color.rgb(r, g, bl);
+    }
+
     private void drawComet(Canvas c) {
+        int[] pal = COLORS[colorIdx];
         float pr = playerRadius();
         // tail: older trail points are smaller and fainter
         for (int i = TRAIL_LEN - 1; i >= 1; i--) {
             int idx = (trailHead - i + TRAIL_LEN) % TRAIL_LEN;
             float t = 1f - i / (float) TRAIL_LEN;
-            fill.setColor(Color.rgb(255, 140 + (int) (80 * t), 60));
+            fill.setColor(lerpColor(pal[2], pal[1], t));
             fill.setAlpha((int) (170 * t));
             c.drawCircle(trailX[idx], trailY[idx] + i * 0.9f * u, pr * (0.35f + 0.6f * t), fill);
         }
-        // glow
-        glow.setShader(new RadialGradient(px, py, pr * 2.6f,
-                Color.argb(150, 255, 200, 110), Color.argb(0, 255, 140, 60), Shader.TileMode.CLAMP));
-        c.drawCircle(px, py, pr * 2.6f, glow);
-        fill.setColor(Color.rgb(255, 233, 168));
+        drawCometHead(c, px, py, pr, pal);
+    }
+
+    private void drawCometHead(Canvas c, float x, float y, float pr, int[] pal) {
+        int g = pal[3];
+        glow.setShader(new RadialGradient(x, y, pr * 2.6f,
+                Color.argb(150, Color.red(g), Color.green(g), Color.blue(g)),
+                Color.argb(0, Color.red(g), Color.green(g), Color.blue(g)), Shader.TileMode.CLAMP));
+        c.drawCircle(x, y, pr * 2.6f, glow);
+        fill.setColor(pal[0]);
         fill.setAlpha(255);
-        c.drawCircle(px, py, pr, fill);
+        c.drawCircle(x, y, pr, fill);
         fill.setColor(Color.WHITE);
-        c.drawCircle(px - pr * 0.25f, py - pr * 0.25f, pr * 0.45f, fill);
+        c.drawCircle(x - pr * 0.25f, y - pr * 0.25f, pr * 0.45f, fill);
+    }
+
+    /** A comet flying up-right, used on the menu to show the chosen color. */
+    private void drawCometPreview(Canvas c, float x, float y) {
+        int[] pal = COLORS[colorIdx];
+        float pr = 4.5f * u;
+        y += (float) Math.sin(readyPulse * 2f) * 1.5f * u;
+        for (int i = 16; i >= 1; i--) {
+            float t = 1f - i / 17f;
+            fill.setColor(lerpColor(pal[2], pal[1], t));
+            fill.setAlpha((int) (170 * t));
+            c.drawCircle(x - i * 1.6f * u, y + i * 1.6f * u, pr * (0.35f + 0.6f * t), fill);
+        }
+        drawCometHead(c, x, y, pr, pal);
     }
 
     private void drawRock(Canvas c, Rock r) {
@@ -488,59 +578,126 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void drawHud(Canvas c) {
+        buttons.clear();
         float top = safeTop + 9 * u;
         if (state == State.PLAYING || state == State.PAUSED) {
             text.setTextAlign(Paint.Align.LEFT);
             text.setTextSize(7 * u);
             text.setAlpha(255);
             c.drawText(String.valueOf(score), 5 * u, top, text);
-            text.setTextAlign(Paint.Align.RIGHT);
-            text.setTextSize(4 * u);
+            text.setTextSize(3.6f * u);
             text.setAlpha(170);
-            c.drawText("BEST " + best, w - 5 * u, top - 1.5f * u, text);
+            c.drawText("BEST " + best, 5 * u, top + 5 * u, text);
             text.setTextAlign(Paint.Align.CENTER);
             text.setAlpha(255);
+        }
+        if (state == State.PLAYING) {
+            // pause button, top right
+            float r = 5 * u;
+            float cx = w - 9 * u, cy = top - 2.5f * u;
+            pauseRect.set(cx - r * 1.6f, cy - r * 1.6f, cx + r * 1.6f, cy + r * 1.6f);
+            c.drawCircle(cx, cy, r, btnFill);
+            c.drawCircle(cx, cy, r, btnEdge);
+            fill.setColor(Color.WHITE);
+            fill.setAlpha(230);
+            c.drawRect(cx - 1.8f * u, cy - 2.2f * u, cx - 0.7f * u, cy + 2.2f * u, fill);
+            c.drawRect(cx + 0.7f * u, cy - 2.2f * u, cx + 1.8f * u, cy + 2.2f * u, fill);
+            fill.setAlpha(255);
         }
 
         float cy = h * 0.4f;
         switch (state) {
-            case READY:
+            case MENU: {
+                cy = h * 0.34f;
                 text.setTextSize(11 * u);
                 c.drawText("COMET DODGE", w / 2f, cy, text);
-                text.setTextSize(4.5f * u);
-                text.setAlpha(200);
-                c.drawText("Drag to steer. Dodge the rocks.", w / 2f, cy + 9 * u, text);
-                c.drawText("Grab stars for bonus points.", w / 2f, cy + 15 * u, text);
-                text.setAlpha((int) (155 + 100 * Math.abs(Math.sin(readyPulse * 2.5))));
-                text.setTextSize(6 * u);
-                c.drawText("TAP TO START", w / 2f, cy + 30 * u, text);
-                if (best > 0) {
-                    text.setAlpha(170);
-                    text.setTextSize(4.5f * u);
-                    c.drawText("Best: " + best, w / 2f, cy + 40 * u, text);
-                }
+                text.setTextSize(4 * u);
+                text.setAlpha(190);
+                c.drawText("Drag to steer. Dodge rocks. Grab stars.", w / 2f, cy + 7 * u, text);
+                if (best > 0) c.drawText("Best: " + best, w / 2f, cy + 12.5f * u, text);
                 text.setAlpha(255);
+                float y = cy + 20 * u;
+                if (gameInProgress) {
+                    y = layoutButton(BTN_CONTINUE, "CONTINUE", y);
+                }
+                y = layoutButton(BTN_NEW, "NEW GAME", y);
+                y = layoutButton(BTN_COLOR, "COMET: " + COLOR_NAMES[colorIdx].toUpperCase(), y);
+                layoutButton(BTN_QUIT, "QUIT", y);
                 break;
-            case PAUSED:
+            }
+            case PAUSED: {
                 text.setTextSize(9 * u);
                 c.drawText("PAUSED", w / 2f, cy, text);
-                text.setTextSize(5 * u);
-                c.drawText("Tap to resume", w / 2f, cy + 10 * u, text);
+                float y = cy + 10 * u;
+                y = layoutButton(BTN_RESUME, "RESUME", y);
+                y = layoutButton(BTN_NEW, "RESTART", y);
+                layoutButton(BTN_MENU, "MAIN MENU", y);
                 break;
-            case OVER:
+            }
+            case OVER: {
                 text.setTextSize(10 * u);
-                c.drawText("GAME OVER", w / 2f, cy, text);
+                c.drawText("GAME OVER", w / 2f, cy - 8 * u, text);
                 text.setTextSize(16 * u);
-                c.drawText(String.valueOf(score), w / 2f, cy + 20 * u, text);
+                c.drawText(String.valueOf(score), w / 2f, cy + 10 * u, text);
                 text.setTextSize(5 * u);
                 text.setAlpha(200);
-                c.drawText(newBest ? "New best!" : "Best: " + best, w / 2f, cy + 30 * u, text);
-                if (overTimer > 0.8f) {
-                    text.setAlpha((int) (155 + 100 * Math.abs(Math.sin(readyPulse * 2.5))));
-                    text.setTextSize(6 * u);
-                    c.drawText("TAP TO PLAY AGAIN", w / 2f, cy + 45 * u, text);
-                }
+                c.drawText(newBest ? "New best!" : "Best: " + best, w / 2f, cy + 18 * u, text);
                 text.setAlpha(255);
+                if (overTimer > 0.8f) {
+                    float y = cy + 26 * u;
+                    y = layoutButton(BTN_AGAIN, "PLAY AGAIN", y);
+                    layoutButton(BTN_MENU, "MAIN MENU", y);
+                }
+                break;
+            }
+            default:
+                break;
+        }
+        for (Button b : buttons) drawButton(c, b);
+    }
+
+    /** Adds a centered button whose top is at y; returns the y for the next one. */
+    private float layoutButton(int id, String label, float y) {
+        Button b = new Button(id, label);
+        float bw = 62 * u, bh = 12 * u;
+        b.rect.set((w - bw) / 2f, y, (w + bw) / 2f, y + bh);
+        buttons.add(b);
+        return y + bh + 3.5f * u;
+    }
+
+    private void drawButton(Canvas c, Button b) {
+        float r = 3 * u;
+        c.drawRoundRect(b.rect, r, r, btnFill);
+        c.drawRoundRect(b.rect, r, r, btnEdge);
+        if (b.id == BTN_COLOR) {
+            int[] pal = COLORS[colorIdx];
+            fill.setColor(pal[1]);
+            c.drawCircle(b.rect.left + 6 * u, b.rect.centerY(), 2.2f * u, fill);
+        }
+        text.setTextSize(5 * u);
+        text.setAlpha(255);
+        c.drawText(b.label, b.rect.centerX(), b.rect.centerY() + 1.8f * u, text);
+    }
+
+    private void onButton(int id) {
+        switch (id) {
+            case BTN_NEW:
+            case BTN_AGAIN:
+                startGame();
+                break;
+            case BTN_CONTINUE:
+            case BTN_RESUME:
+                state = State.PLAYING;
+                break;
+            case BTN_COLOR:
+                colorIdx = (colorIdx + 1) % COLORS.length;
+                prefs.edit().putInt(KEY_COLOR, colorIdx).apply();
+                break;
+            case BTN_MENU:
+                state = State.MENU;
+                break;
+            case BTN_QUIT:
+                if (onQuit != null) post(onQuit);
                 break;
             default:
                 break;
@@ -555,13 +712,18 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             float x = e.getX(), y = e.getY();
             switch (e.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
-                    if (state == State.READY) {
-                        startGame();
-                    } else if (state == State.PAUSED) {
-                        state = State.PLAYING;
-                    } else if (state == State.OVER) {
-                        if (overTimer > 0.8f) startGame();
-                        else return true;
+                    if (state == State.PLAYING) {
+                        if (pauseRect.contains(x, y)) {
+                            state = State.PAUSED;
+                            return true;
+                        }
+                    } else {
+                        for (Button b : buttons) {
+                            if (b.rect.contains(x, y)) {
+                                onButton(b.id);
+                                break;
+                            }
+                        }
                     }
                     // relative drag: the comet keeps its distance from the finger,
                     // so the finger never hides it
