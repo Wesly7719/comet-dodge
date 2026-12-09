@@ -1,0 +1,55 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Release signing: read from keystore.properties (local) or environment variables (CI).
+// Never commit the keystore or its passwords.
+def keystoreProps = new Properties()
+def keystorePropsFile = rootProject.file('keystore.properties')
+if (keystorePropsFile.exists()) {
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
+}
+def signingValue = { String key, String env ->
+    keystoreProps.getProperty(key) ?: System.getenv(env)
+}
+def releaseStoreFile = signingValue('storeFile', 'CD_KEYSTORE_PATH')
+
+android {
+    namespace 'com.wesly7719.cometdodge'
+    compileSdk 36
+
+    defaultConfig {
+        applicationId 'com.wesly7719.cometdodge'
+        minSdk 26
+        targetSdk 36
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        release {
+            if (releaseStoreFile) {
+                storeFile rootProject.file(releaseStoreFile)
+                storePassword signingValue('storePassword', 'CD_KEYSTORE_PASSWORD')
+                keyAlias signingValue('keyAlias', 'CD_KEY_ALIAS')
+                keyPassword signingValue('keyPassword', 'CD_KEY_PASSWORD')
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            if (releaseStoreFile) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
