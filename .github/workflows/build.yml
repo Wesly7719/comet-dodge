@@ -42,6 +42,10 @@ jobs:
           CD_KEYSTORE_PASSWORD: ${{ secrets.CD_KEYSTORE_PASSWORD }}
           CD_KEY_ALIAS: ${{ secrets.CD_KEY_ALIAS }}
           CD_KEY_PASSWORD: ${{ secrets.CD_KEY_PASSWORD }}
+          # Real AdMob ids; Google's test ids are used when these are not set.
+          ADMOB_APP_ID: ${{ secrets.ADMOB_APP_ID }}
+          ADMOB_BANNER_ID: ${{ secrets.ADMOB_BANNER_ID }}
+          ADMOB_REWARDED_ID: ${{ secrets.ADMOB_REWARDED_ID }}
         run: ./gradlew --no-daemon assembleDebug bundleRelease
 
       - uses: actions/upload-artifact@v4

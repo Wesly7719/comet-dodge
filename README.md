@@ -1,6 +1,6 @@
 # Comet Dodge
 
-A simple one-finger Android arcade game: drag to steer a comet through falling rocks and grab stars for bonus points. Plain Java on a `SurfaceView`, no game engine and no third-party libraries.
+A simple one-finger Android arcade game: drag to steer a comet through falling rocks and grab stars for bonus points. Plain Java on a `SurfaceView`, no game engine. Ads via Google AdMob (banner on menu screens, optional rewarded video for a second life), with Google's consent prompt for EU/UK players. The game runs fine offline; ads just don't show.
 
 - Package: `com.wesly7719.cometdodge` (this can't be changed after the first Play upload)
 - minSdk 26 (Android 8.0), targetSdk 36 (Android 16, the Play requirement for 2026)
@@ -53,6 +53,19 @@ keyPassword=...
 5. **Testing → Closed testing**: create a track, upload the `.aab`, add testers by email.
    New personal developer accounts must run a closed test with **at least 12 testers opted in for 14 days in a row** before they can apply for production access. Organization accounts skip this.
 6. After the 14 days, **Apply for production** from the Dashboard, then create a production release with the same (or a newer) AAB.
+
+### 4. Real AdMob ads
+Until you do this, every build shows Google's **test ads**, which earn nothing.
+
+1. Sign up at https://admob.google.com with the same Google account as Play Console.
+2. **Apps → Add app** → Android → "Is the app listed on a supported app store?" choose **No** for now (link it to the Play listing after it's published).
+3. Copy the **App ID** (looks like `ca-app-pub-1234567890123456~1234567890`).
+4. **Ad units → Add ad unit**: create one **Banner** and one **Rewarded** unit (reward: 1, "Second life"). Copy both ad unit IDs (they contain a `/`).
+5. **Privacy & messaging → GDPR**: create a consent message for the app and publish it. The game already shows it to EU/UK players.
+6. Add three GitHub secrets: `ADMOB_APP_ID`, `ADMOB_BANNER_ID`, `ADMOB_REWARDED_ID`. The release AAB then uses your real ids; the debug APK always keeps test ids so you never tap your own real ads (that can get an AdMob account banned).
+7. Set up **app-ads.txt**: AdMob shows a one-line snippet. It must be served at the root of the website listed as your developer website in Play Console (for example a free GitHub Pages site).
+
+Payments: AdMob pays monthly once your balance passes the payout threshold, after you add payment details and pass tax/identity checks in AdMob → Payments.
 
 ### Releasing an update
 Bump `versionCode` (by 1) and `versionName` in `app/build.gradle`, push, and upload the new AAB.

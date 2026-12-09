@@ -28,6 +28,21 @@ import java.util.Random;
  */
 public class GameView extends SurfaceView implements SurfaceHolder.Callback, Runnable {
 
+    /** Ads live in the activity; the game only asks through this interface. */
+    public interface AdHost {
+        /** Called on the UI thread when banner-friendly screens (menus) appear or go away. */
+        void onMenuVisible(boolean visible);
+
+        boolean isRewardedReady();
+
+        /** Show the rewarded ad; call {@link #onRewardResult(boolean)} when it closes. */
+        void showRewarded();
+
+        boolean isPrivacyOptionsRequired();
+
+        void showPrivacyOptions();
+    }
+
     private enum State { MENU, PLAYING, PAUSED, OVER }
 
     // ---- game objects ----
@@ -62,7 +77,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private static final int BTN_NEW = 1, BTN_CONTINUE = 2, BTN_COLOR = 3, BTN_QUIT = 4,
-            BTN_RESUME = 5, BTN_MENU = 6, BTN_AGAIN = 7;
+            BTN_RESUME = 5, BTN_MENU = 6, BTN_AGAIN = 7, BTN_REVIVE = 8, BTN_PRIVACY = 9;
 
     // comet palettes: head, tail-near, tail-far, glow
     private static final String[] COLOR_NAMES = {"Gold", "Ice", "Plasma", "Lime", "Ruby"};
@@ -95,6 +110,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private boolean gameInProgress;
     private int colorIdx;
     private Runnable onQuit;
+    private AdHost adHost;
+    private boolean revivedThisRun, waitingForAd, lastMenuVisible;
+    private float shield; // seconds of invulnerability after a revive
     private final ArrayList<Button> buttons = new ArrayList<>();
     private final RectF pauseRect = new RectF();
     private final Paint btnFill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -284,9 +302,31 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         starTimer = 2f;
         score = 0;
         newBest = false;
+        revivedThisRun = false;
+        shield = 0;
         placePlayerAtStart();
         gameInProgress = true;
         state = State.PLAYING;
+    }
+
+    public void setAdHost(AdHost host) {
+        adHost = host;
+    }
+
+    /** The rewarded ad closed. earned is true if the player watched it to the end. */
+    public void onRewardResult(boolean earned) {
+        synchronized (lock) {
+            waitingForAd = false;
+            if (!earned || state != State.OVER) return;
+            // second life: clear the nearby rocks, keep the score, wait for a tap
+            revivedThisRun = true;
+            rocks.clear();
+            particles.clear();
+            spawnTimer = 1.2f;
+            shield = 2.5f;
+            gameInProgress = true;
+            state = State.PAUSED;
+        }
     }
 
     /** Called from the activity when the user quits. */
@@ -339,6 +379,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         if (state != State.PLAYING) return;
 
         time += dt;
+        if (shield > 0) shield -= dt;
 
         // player eases toward the finger
         float k = 1f - (float) Math.exp(-18f * dt);
@@ -373,7 +414,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             }
             float dx = r.x - px, dy = r.y - py;
             float hit = r.r * 0.82f + pr * 0.8f; // a little forgiving
-            if (dx * dx + dy * dy < hit * hit) {
+            if (shield <= 0 && dx * dx + dy * dy < hit * hit) {
                 crash();
                 return;
             }
@@ -481,7 +522,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
         for (Star s : stars) drawStar(c, s);
         for (Rock r : rocks) drawRock(c, r);
-        if (state == State.PLAYING || state == State.PAUSED) drawComet(c);
+        boolean blink = shield > 0 && ((int) (shield * 8)) % 2 == 0;
+        if ((state == State.PLAYING || state == State.PAUSED) && !blink) drawComet(c);
         else if (state == State.MENU) drawCometPreview(c, w / 2f + 12 * u, h * 0.34f - 22 * u);
 
         for (Particle p : particles) {
@@ -622,6 +664,9 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 }
                 y = layoutButton(BTN_NEW, "NEW GAME", y);
                 y = layoutButton(BTN_COLOR, "COMET: " + COLOR_NAMES[colorIdx].toUpperCase(), y);
+                if (adHost != null && adHost.isPrivacyOptionsRequired()) {
+                    y = layoutButton(BTN_PRIVACY, "PRIVACY OPTIONS", y);
+                }
                 layoutButton(BTN_QUIT, "QUIT", y);
                 break;
             }
@@ -643,8 +688,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 text.setAlpha(200);
                 c.drawText(newBest ? "New best!" : "Best: " + best, w / 2f, cy + 18 * u, text);
                 text.setAlpha(255);
-                if (overTimer > 0.8f) {
+                if (overTimer > 0.8f && !waitingForAd) {
                     float y = cy + 26 * u;
+                    if (!revivedThisRun && adHost != null && adHost.isRewardedReady()) {
+                        y = layoutButton(BTN_REVIVE, "WATCH AD: 2ND LIFE", y);
+                    }
                     y = layoutButton(BTN_AGAIN, "PLAY AGAIN", y);
                     layoutButton(BTN_MENU, "MAIN MENU", y);
                 }
@@ -654,6 +702,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 break;
         }
         for (Button b : buttons) drawButton(c, b);
+
+        // banner ads only on menu screens, never during play (avoids accidental taps)
+        boolean menuVisible = state != State.PLAYING;
+        if (menuVisible != lastMenuVisible) {
+            lastMenuVisible = menuVisible;
+            final AdHost host = adHost;
+            if (host != null) post(() -> host.onMenuVisible(menuVisible));
+        }
     }
 
     /** Adds a centered button whose top is at y; returns the y for the next one. */
@@ -695,6 +751,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 break;
             case BTN_MENU:
                 state = State.MENU;
+                break;
+            case BTN_REVIVE:
+                if (adHost != null && !waitingForAd) {
+                    waitingForAd = true;
+                    final AdHost host = adHost;
+                    post(host::showRewarded);
+                }
+                break;
+            case BTN_PRIVACY:
+                if (adHost != null) post(adHost::showPrivacyOptions);
                 break;
             case BTN_QUIT:
                 if (onQuit != null) post(onQuit);

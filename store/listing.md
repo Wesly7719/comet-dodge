@@ -17,8 +17,9 @@ FEATURES
 • Difficulty that ramps up the longer you survive
 • Collect stars for bonus points
 • Beat your best score, saved on your device
-• No ads, no in-app purchases, no account needed
-• Works offline and collects no personal data
+• Free to play, no in-app purchases, no account needed
+• Works offline
+• Watch an optional video for a second life
 
 Pick it up, beat your best, and see how far your comet can go.
 
@@ -40,9 +41,19 @@ Arcade, Casual, Offline, Single player, Stylized
 
 ## App content answers (Play Console → Policy → App content)
 - Privacy policy: link to a hosted copy of store/privacy-policy.md
-- Ads: No, the app contains no ads
+- Ads: **Yes**, the app contains ads
 - App access: All functionality is available without special access
 - Content rating (IARC questionnaire): category "Game"; answer No to violence, fear, sexuality, language, controlled substances, gambling, user interaction and sharing location. Expected rating: Everyone / PEGI 3
-- Target audience: 13+ is simplest. Choosing under-13 brings in the Families policy and extra review.
-- Data safety: "No data collected" and "No data shared". The only stored data is the best score, kept on the device.
+- Target audience: choose **13 and over**. Choosing under-13 brings in the Families policy, which needs child-safe ad settings and extra review.
+- Data safety (these come from the Google AdMob SDK; see https://developers.google.com/admob/android/privacy/play-data-disclosure):
+  - Does your app collect or share user data? **Yes**
+  - Is all data encrypted in transit? **Yes**
+  - Can users request data deletion? **No** (the developer stores nothing; the advertising ID is reset by the user in Android settings)
+  - Data types collected **and shared**, for purposes Advertising or marketing, Analytics, and Fraud prevention, security and compliance:
+    - Location → Approximate location
+    - App activity → Other actions (ad interactions)
+    - App info and performance → Crash logs, Diagnostics
+    - Device or other IDs → Device or other IDs (advertising ID)
+  - Collection is required (not optional), and data is not processed ephemerally.
+- Advertising ID declaration (Policy → App content): **Yes**, the app uses the advertising ID, for Advertising or marketing.
 - Government app / financial features / health: No
