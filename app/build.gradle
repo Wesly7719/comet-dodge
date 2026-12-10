@@ -28,6 +28,13 @@ def admobAppId = admob('admobAppId', 'ADMOB_APP_ID', testAppId)
 def admobBannerId = admob('admobBannerId', 'ADMOB_BANNER_ID', testBannerId)
 def admobRewardedId = admob('admobRewardedId', 'ADMOB_REWARDED_ID', testRewardedId)
 
+// Firebase (online versus). Leave these unset and the game builds with online play
+// turned off. Set them in gradle.properties or as the GitHub secrets
+// FIREBASE_API_KEY / FIREBASE_APP_ID / FIREBASE_PROJECT_ID / FIREBASE_DATABASE_URL.
+def firebase = { String prop, String env ->
+    (project.findProperty(prop) ?: System.getenv(env)) ?: ''
+}
+
 android {
     namespace 'com.wesly7719.cometdodge'
     compileSdk 36
@@ -42,6 +49,11 @@ android {
         manifestPlaceholders = [admobAppId: testAppId]
         resValue 'string', 'admob_banner_id', testBannerId
         resValue 'string', 'admob_rewarded_id', testRewardedId
+
+        resValue 'string', 'firebase_api_key', firebase('firebaseApiKey', 'FIREBASE_API_KEY')
+        resValue 'string', 'firebase_app_id', firebase('firebaseAppId', 'FIREBASE_APP_ID')
+        resValue 'string', 'firebase_project_id', firebase('firebaseProjectId', 'FIREBASE_PROJECT_ID')
+        resValue 'string', 'firebase_database_url', firebase('firebaseDatabaseUrl', 'FIREBASE_DATABASE_URL')
     }
 
     signingConfigs {
@@ -82,4 +94,8 @@ android {
 dependencies {
     implementation 'com.google.android.gms:play-services-ads:25.5.0'
     implementation 'com.google.android.ump:user-messaging-platform:4.0.0'
+
+    implementation platform('com.google.firebase:firebase-bom:35.2.0')
+    implementation 'com.google.firebase:firebase-auth'
+    implementation 'com.google.firebase:firebase-database'
 }

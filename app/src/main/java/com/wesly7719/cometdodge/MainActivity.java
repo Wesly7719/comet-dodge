@@ -60,6 +60,11 @@ public class MainActivity extends Activity implements GameView.AdHost {
 
         gameView.setOnQuit(this::finish);
         gameView.setAdHost(this);
+        OnlineSession online = OnlineSession.createIfConfigured(this);
+        if (online != null) {
+            online.setListener(gameView);
+            gameView.setOnlineSession(online);
+        }
         goImmersive();
         if (Build.VERSION.SDK_INT >= 33) {
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(

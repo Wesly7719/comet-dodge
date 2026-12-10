@@ -1,0 +1,23 @@
+{
+  "rules": {
+    "lobby": {
+      ".read": "auth != null",
+      ".write": "auth != null",
+      ".validate": "!newData.exists() || (newData.child('uid').val() === auth.uid && newData.child('matchId').isString() && newData.child('ts').isNumber())"
+    },
+    "matches": {
+      "$matchId": {
+        ".read": "auth != null",
+        "host": {
+          ".write": "auth != null && (data.exists() ? data.child('uid').val() === auth.uid : newData.child('uid').val() === auth.uid)"
+        },
+        "guest": {
+          ".write": "auth != null && (data.exists() ? data.child('uid').val() === auth.uid : newData.child('uid').val() === auth.uid)"
+        },
+        "start": {
+          ".write": "auth != null && !data.exists() && root.child('matches').child($matchId).child('host/uid').val() === auth.uid"
+        }
+      }
+    }
+  }
+}
