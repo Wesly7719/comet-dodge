@@ -1,6 +1,6 @@
 # Comet Dodge
 
-A simple one-finger Android arcade game: drag to steer a comet through falling rocks and grab stars for bonus points. Plain Java on a `SurfaceView`, no game engine. Ads via Google AdMob (banner on menu screens, optional rewarded video for a second life), with Google's consent prompt for EU/UK players. The game runs fine offline; ads just don't show.
+A simple one-finger Android arcade game: drag to steer a comet through falling rocks and grab stars for bonus points. Plain Java on a `SurfaceView`, no game engine. Ads via Google AdMob (banner on menu screens, optional rewarded video for a second life), with Google's consent prompt for EU/UK players. Online Versus over Firebase Realtime Database (no game server to run). Solo play runs fine offline; ads just don't show.
 
 - Package: `com.wesly7719.cometdodge` (this can't be changed after the first Play upload)
 - minSdk 26 (Android 8.0), targetSdk 36 (Android 16, the Play requirement for 2026)
@@ -66,6 +66,27 @@ Until you do this, every build shows Google's **test ads**, which earn nothing.
 7. Set up **app-ads.txt**: AdMob shows a one-line snippet. It must be served at the root of the website listed as your developer website in Play Console (for example a free GitHub Pages site).
 
 Payments: AdMob pays monthly once your balance passes the payout threshold, after you add payment details and pass tax/identity checks in AdMob → Payments.
+
+### 5. Turn on Online Versus (Firebase, free)
+Until this is done, tapping ONLINE VERSUS just says online play isn't set up.
+
+1. Go to https://console.firebase.google.com → **Create a project** (name it "Comet Dodge"; Google Analytics is not needed).
+2. **Build → Authentication → Get started → Sign-in method** → enable **Anonymous**.
+3. **Build → Realtime Database → Create database** → pick a location near your players → start in **locked mode**.
+4. In the database's **Rules** tab, paste the contents of `database.rules.json` from this repo and click **Publish**.
+5. **Project settings (gear) → General → Your apps → Add app → Android**. Package name: `com.wesly7719.cometdodge`. Download nothing; just finish the steps.
+6. From that same page copy these values into GitHub secrets (Settings → Secrets and variables → Actions):
+
+| Secret | Where to find it |
+|---|---|
+| `FIREBASE_API_KEY` | Project settings → General → Web API key |
+| `FIREBASE_APP_ID` | Your apps → Android app → App ID (starts with `1:`) |
+| `FIREBASE_PROJECT_ID` | Project settings → General → Project ID |
+| `FIREBASE_DATABASE_URL` | Realtime Database → Data tab, the URL at the top (ends in `firebasedatabase.app` or `firebaseio.com`) |
+
+7. Run the Build workflow again. Install the new APK on two phones and tap ONLINE VERSUS on both.
+
+The free Spark plan allows 100 players connected at once and 10 GB of downloads a month, plenty to start. If the game takes off, switch to the pay-as-you-go Blaze plan.
 
 ### Releasing an update
 Bump `versionCode` (by 1) and `versionName` in `app/build.gradle`, push, and upload the new AAB.

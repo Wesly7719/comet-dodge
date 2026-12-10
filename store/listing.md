@@ -18,7 +18,8 @@ FEATURES
 • Collect stars for bonus points
 • Beat your best score, saved on your device
 • Free to play, no in-app purchases, no account needed
-• Works offline
+• Online Versus: race a rival live through the same asteroid field, last comet flying wins
+• Solo mode works offline
 • Watch an optional video for a second life
 
 Pick it up, beat your best, and see how far your comet can go.
@@ -44,6 +45,7 @@ Arcade, Casual, Offline, Single player, Stylized
 - Ads: **Yes**, the app contains ads
 - App access: All functionality is available without special access
 - Content rating (IARC questionnaire): category "Game"; answer No to violence, fear, sexuality, language, controlled substances, gambling, user interaction and sharing location. Expected rating: Everyone / PEGI 3
+- User interaction (content rating questionnaire): Online Versus lets players see each other's comet and score, but there is no chat or user-generated content. Answer that users can interact but cannot communicate or share content.
 - Target audience: choose **13 and over**. Choosing under-13 brings in the Families policy, which needs child-safe ad settings and extra review.
 - Data safety (these come from the Google AdMob SDK; see https://developers.google.com/admob/android/privacy/play-data-disclosure):
   - Does your app collect or share user data? **Yes**
@@ -55,5 +57,8 @@ Arcade, Casual, Offline, Single player, Stylized
     - App info and performance → Crash logs, Diagnostics
     - Device or other IDs → Device or other IDs (advertising ID)
   - Collection is required (not optional), and data is not processed ephemerally.
+  - Online Versus (Firebase), collected but **not shared**, purpose **App functionality**, optional (only when the player chooses Online Versus):
+    - Personal info → User IDs (anonymous Firebase player ID)
+    - App activity → Other user-generated content / In-app actions (comet position and score during a match)
 - Advertising ID declaration (Policy → App content): **Yes**, the app uses the advertising ID, for Advertising or marketing.
 - Government app / financial features / health: No
