@@ -31,7 +31,7 @@ Game → Arcade
 Arcade, Casual, Offline, Single player, Stylized
 
 ## Contact email
-(your support email, required)
+irisgames.dev@gmail.com
 
 ## Graphics checklist
 | Asset | Size | File |

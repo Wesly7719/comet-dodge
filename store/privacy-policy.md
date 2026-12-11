@@ -45,4 +45,4 @@ If this policy changes, the updated version will be posted at this same address.
 
 ## Contact
 
-(your support email)
+irisgames.dev@gmail.com
