@@ -28,7 +28,7 @@ import java.util.Random;
  *
  * Database layout:
  *   lobby                 {uid, matchId, ts}      one waiting player at a time
- *   matches/{id}/host     {uid, x, y, alive, score, deathStep, left}
+ *   matches/{id}/host     {uid, x, y, alive, score, deathStep, left, stars: {s<id>: step}}
  *   matches/{id}/guest    same as host
  *   matches/{id}/start    {seed, at}              written by the host
  *
@@ -40,6 +40,9 @@ public final class OnlineSession {
         void onMatchFound(long seed, long startAtServerMs, boolean host);
 
         void onOpponentUpdate(float x, float y, boolean alive, int score, long deathStep, boolean left);
+
+        /** Every star the rival has taken so far: star id -> simulation step. */
+        void onOpponentStars(Map<Integer, Long> taken);
 
         void onOnlineError(String message);
     }
@@ -338,6 +341,20 @@ public final class OnlineSession {
                     (int) num(s, "score", 0f),
                     (long) num(s, "deathStep", -1f),
                     Boolean.TRUE.equals(s.child("left").getValue()));
+            DataSnapshot st = s.child("stars");
+            if (st.exists()) {
+                Map<Integer, Long> taken = new HashMap<>();
+                for (DataSnapshot c : st.getChildren()) {
+                    String k = c.getKey();
+                    Object v = c.getValue();
+                    if (k == null || !k.startsWith("s") || !(v instanceof Number)) continue;
+                    try {
+                        taken.put(Integer.parseInt(k.substring(1)), ((Number) v).longValue());
+                    } catch (NumberFormatException ignored) {
+                    }
+                }
+                if (!taken.isEmpty()) listener.onOpponentStars(taken);
+            }
         }
 
         @Override
@@ -365,6 +382,13 @@ public final class OnlineSession {
         m.put("deathStep", deathStep);
         if (left) m.put("left", true);
         ref.updateChildren(m);
+    }
+
+    /** Tell the rival we took a star, so it disappears on their screen too. Safe from any thread. */
+    public void sendStarTaken(int starId, long step) {
+        DatabaseReference ref = myRef;
+        if (ref == null) return;
+        ref.child("stars").child("s" + starId).setValue(step);
     }
 
     /** Stop searching or playing. forfeit tells the rival we gave up. Safe from any thread. */

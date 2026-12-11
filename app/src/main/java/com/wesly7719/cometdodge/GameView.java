@@ -19,7 +19,10 @@ import android.view.SurfaceView;
 import android.view.WindowInsets;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -59,7 +62,15 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private static final class Star {
+        int id; // spawn order, the same on both phones in an online game
         float x, y, vy, phase;
+    }
+
+    /** Floating "+25" text. */
+    private static final class Popup {
+        float x, y, life;
+        String text;
+        int color;
     }
 
     private static final class Particle {
@@ -104,7 +115,8 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private static final float STEP = 1f / 60f;          // fixed simulation step, seconds
     private static final float ONLINE_W = 100f, ONLINE_H = 180f;
     private static final float SEND_INTERVAL = 1f / 15f; // online position updates per second
-    private static final float u = 1f;                   // one world unit
+    private static final float u = 1f;
+    private static final int GOLD = Color.rgb(255, 214, 90);                   // one world unit
 
     private final Object lock = new Object();
     private final Random rnd = new Random();   // visual effects only
@@ -143,7 +155,11 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private long myDeathStep = -1, oppDeathStep = -1;
     private float oppX, oppY, oppShownX, oppShownY;
     private int oppScore;
-    private boolean oppSeen, oppLeft;
+    private boolean oppSeen, oppLeft, amHost;
+    // stars: each one can only be taken once per match, by whoever reaches it first
+    private int nextStarId, myStars, oppStars;
+    private final HashMap<Integer, Long> myTaken = new HashMap<>();   // star id -> step we took it
+    private final HashSet<Integer> oppTaken = new HashSet<>();        // star ids the rival took
     private Result result = Result.NONE;
 
     private float px, py, targetX, targetY, dragDX, dragDY;
@@ -157,6 +173,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     private final ArrayList<Rock> rocks = new ArrayList<>();
     private final ArrayList<Star> stars = new ArrayList<>();
     private final ArrayList<Particle> particles = new ArrayList<>();
+    private final ArrayList<Popup> popups = new ArrayList<>();
     private final ArrayList<BgStar> bgStars = new ArrayList<>();
     private final ArrayList<Button> buttons = new ArrayList<>();
     private final RectF pauseRect = new RectF();
@@ -373,6 +390,10 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         rocks.clear();
         stars.clear();
         particles.clear();
+        popups.clear();
+        nextStarId = myStars = oppStars = 0;
+        myTaken.clear();
+        oppTaken.clear();
         simRnd = new Random(seed);
         simStep = 0;
         time = bonus = accumulator = 0;
@@ -564,8 +585,14 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             float reach = pr + 3.5f;
             if (dx * dx + dy * dy < reach * reach) {
                 bonus += 25;
-                burst(s.x, s.y, 14, Color.rgb(255, 214, 90), 30);
+                myStars++;
+                burst(s.x, s.y, 14, GOLD, 30);
+                popup(s.x, s.y - 4, "+25", GOLD);
                 it.remove();
+                if (online) {
+                    myTaken.put(s.id, simStep);
+                    session.sendStarTaken(s.id, simStep);
+                }
             }
         }
 
@@ -590,9 +617,12 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
 
     private void spawnStar() {
         Star s = new Star();
+        s.id = nextStarId++;
         s.x = 6 + simRnd.nextFloat() * (w - 12);
         s.y = -4;
         s.vy = 22f + Math.min(time, 60f) * 0.5f;
+        // the rival's phone may already have run this far and taken it
+        if (online && oppTaken.contains(s.id)) return;
         stars.add(s);
     }
 
@@ -637,7 +667,23 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
         }
     }
 
+    private void popup(float x, float y, String msg, int color) {
+        Popup p = new Popup();
+        p.x = x;
+        p.y = y;
+        p.life = 1f;
+        p.text = msg;
+        p.color = color;
+        popups.add(p);
+    }
+
     private void updateParticles(float dt) {
+        for (Iterator<Popup> it = popups.iterator(); it.hasNext(); ) {
+            Popup p = it.next();
+            p.life -= dt;
+            p.y -= 9f * dt;
+            if (p.life <= 0) it.remove();
+        }
         for (Iterator<Particle> it = particles.iterator(); it.hasNext(); ) {
             Particle p = it.next();
             p.life -= dt;
@@ -733,6 +779,7 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             myDeathStep = oppDeathStep = -1;
             oppScore = 0;
             oppSeen = oppLeft = false;
+            amHost = host;
             result = Result.NONE;
             sendTimer = 0;
             float myX = host ? w * 0.35f : w * 0.65f;
@@ -772,6 +819,44 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
                 finishResult(Result.WIN);
             } else if (result == Result.PENDING) {
                 decideResult();
+            }
+        }
+    }
+
+    @Override
+    public void onOpponentStars(Map<Integer, Long> taken) {
+        synchronized (lock) {
+            if (!online || state == State.MENU || state == State.SEARCHING) return;
+            for (Map.Entry<Integer, Long> e : taken.entrySet()) {
+                int id = e.getKey();
+                if (!oppTaken.add(id)) continue; // already handled
+                Long mine = myTaken.get(id);
+                if (mine != null) {
+                    // we both grabbed it before hearing about each other: earlier step keeps it,
+                    // and on an exact tie the host keeps it. Both phones reach the same answer.
+                    long theirs = e.getValue();
+                    boolean theyWin = theirs < mine || (theirs == mine && !amHost);
+                    if (theyWin) {
+                        myTaken.remove(id);
+                        bonus -= 25;
+                        myStars--;
+                        score = (int) (time * 10) + (int) bonus;
+                        popup(px, py - 6, "-25 rival was first", COLORS[rivalColor()][1]);
+                        oppStars++;
+                    }
+                    continue;
+                }
+                oppStars++;
+                for (Iterator<Star> it = stars.iterator(); it.hasNext(); ) {
+                    Star s = it.next();
+                    if (s.id == id) {
+                        burst(s.x, s.y, 14, GOLD, 30);
+                        burst(s.x, s.y, 8, COLORS[rivalColor()][1], 25);
+                        popup(s.x, s.y - 4, "RIVAL +25", COLORS[rivalColor()][1]);
+                        it.remove();
+                        break;
+                    }
+                }
             }
         }
     }
@@ -829,6 +914,16 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             c.drawCircle(p.x, p.y, p.size, fill);
         }
         fill.setAlpha(255);
+
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setTextSize(4f * u);
+        for (Popup p : popups) {
+            text.setColor(p.color);
+            text.setAlpha((int) (255 * Math.min(1f, p.life * 2f)));
+            c.drawText(p.text, p.x, p.y, text);
+        }
+        text.setColor(Color.WHITE);
+        text.setAlpha(255);
 
         drawHud(c);
         c.restore();
@@ -903,19 +998,22 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
     }
 
     private void drawStar(Canvas c, Star s) {
-        float outer = 3f * (1f + 0.12f * (float) Math.sin(s.phase));
+        drawStarShape(c, s.x, s.y, 3f * (1f + 0.12f * (float) Math.sin(s.phase)));
+    }
+
+    private void drawStarShape(Canvas c, float sx, float sy, float outer) {
         float inner = outer * 0.45f;
         path.reset();
         for (int i = 0; i < 10; i++) {
             double a = -Math.PI / 2 + i * Math.PI / 5;
             float rr = (i % 2 == 0) ? outer : inner;
-            float x = s.x + (float) Math.cos(a) * rr;
-            float y = s.y + (float) Math.sin(a) * rr;
+            float x = sx + (float) Math.cos(a) * rr;
+            float y = sy + (float) Math.sin(a) * rr;
             if (i == 0) path.moveTo(x, y);
             else path.lineTo(x, y);
         }
         path.close();
-        fill.setColor(Color.rgb(255, 214, 90));
+        fill.setColor(GOLD);
         c.drawPath(path, fill);
     }
 
@@ -931,6 +1029,18 @@ public class GameView extends SurfaceView implements SurfaceHolder.Callback, Run
             text.setTextSize(3.6f * u);
             text.setAlpha(170);
             c.drawText(online ? "YOU" : "BEST " + best, 5 * u, top + 5 * u, text);
+            if (online) {
+                // gold stars each player has collected
+                text.setTextSize(4f * u);
+                text.setColor(GOLD);
+                text.setAlpha(255);
+                drawStarShape(c, 7 * u, top + 10 * u, 2f * u);
+                c.drawText(String.valueOf(myStars), 10.5f * u, top + 11.4f * u, text);
+                text.setTextAlign(Paint.Align.RIGHT);
+                drawStarShape(c, w - 7 * u, top + 10 * u, 2f * u);
+                c.drawText(String.valueOf(oppStars), w - 10.5f * u, top + 11.4f * u, text);
+                text.setColor(Color.WHITE);
+            }
             if (online) {
                 text.setTextAlign(Paint.Align.RIGHT);
                 text.setTextSize(7 * u);
